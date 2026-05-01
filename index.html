@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ねこ歩き育成シミュレーター - 進化修正版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@300;400;500&display=swap');
+        body { font-family: 'Kiwi Maru', serif; background-color: #fff5f8; transition: background-color 1.5s ease; overflow: hidden; height: 100vh; width: 100vw; margin: 0; }
+        body.night-mode { background-color: #0f172a; }
+        
+        .cat-main-static { 
+            display: inline-block;
+            transition: all 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            z-index: 10;
+        }
+
+        /* 進化時の光る演出 */
+        .evolution-flash {
+            animation: evolveLight 1s ease-out;
+        }
+        @keyframes evolveLight {
+            0% { filter: brightness(1) contrast(1); transform: scale(1); }
+            50% { filter: brightness(5) contrast(2); transform: scale(1.5); }
+            100% { filter: brightness(1) contrast(1); transform: scale(1); }
+        }
+
+        .weather-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+        .drop {
+            position: absolute; background: linear-gradient(to bottom, transparent, rgba(174, 194, 224, 0.8));
+            width: 2px; height: 25px; top: -30px; animation: fall linear infinite;
+        }
+        @keyframes fall { to { transform: translateY(110vh); } }
+
+        .heart-effect {
+            position: absolute; pointer-events: none;
+            animation: heartUp 1.2s cubic-bezier(0.18, 0.89, 0.32, 1.28) forwards;
+            font-size: 32px; z-index: 50;
+        }
+        @keyframes heartUp {
+            0% { transform: translate(-50%, 0) scale(0); opacity: 0; }
+            40% { opacity: 1; transform: translate(-50%, -60px) scale(1.5); }
+            100% { transform: translate(-50%, -150px) scale(1); opacity: 0; }
+        }
+
+        .cat-shadow-base {
+            width: 80px; height: 16px; background: rgba(0,0,0,0.08);
+            border-radius: 50%; margin-top: -5px; filter: blur(6px);
+        }
+
+        .fade-in { animation: fadeIn 0.4s ease-out forwards; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+
+        .speech-bubble {
+            position: relative; background: #ffffff; border-radius: 1.5rem; padding: 1.2rem;
+            border: 4px solid #fce7f3; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .speech-bubble:after {
+            content: ''; position: absolute; bottom: 0; left: 50%; width: 0; height: 0;
+            border: 15px solid transparent; border-top-color: #ffffff; border-bottom: 0;
+            margin-left: -15px; margin-bottom: -15px;
+        }
+
+        .evolution-preview {
+            background: rgba(255, 255, 255, 0.6);
+            border-radius: 12px;
+            padding: 4px 8px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            border: 1px dashed #f9a8d4;
+        }
+        .silhouette {
+            filter: brightness(0) opacity(0.2);
+            font-size: 1.2rem;
+        }
+    </style>
+</head>
+<body class="p-2 md:p-4 flex justify-center items-center min-h-screen transition-colors duration-1000">
+    <div id="bg-elements" class="fixed inset-0 pointer-events-none"></div>
+
+    <div id="main-card" class="max-w-sm w-full bg-white rounded-[40px] shadow-[0_20px_50px_rgba(255,182,193,0.3)] overflow-hidden border-[6px] border-white transition-all duration-1000 relative z-20">
+        
+        <div id="weather-bg" class="weather-layer"></div>
+
+        <div class="bg-gradient-to-r from-white to-pink-50 p-4 text-center border-b border-pink-100 relative z-10">
+            <div class="flex justify-center items-center gap-2">
+                <h1 id="cat-name-display" class="text-2xl font-black text-pink-500 tracking-tight">なまえ</h1>
+                <span id="cat-personality" class="text-[9px] bg-orange-100 text-orange-500 px-2 py-0.5 rounded-full font-bold">性格</span>
+            </div>
+            <div class="flex justify-center gap-2 mt-2">
+                <span class="bg-white/90 px-3 py-0.5 rounded-full text-[10px] font-bold text-pink-400 border border-pink-100">
+                    Lv.<span id="lv">1</span>
+                </span>
+                <span id="weather-badge" class="bg-white/90 px-3 py-0.5 rounded-full text-[10px] font-bold text-blue-400 border border-blue-100 cursor-pointer" onclick="changeWeather()">
+                    <i id="weather-icon" class="fas fa-sun mr-1"></i><span id="weather">はれ</span>
+                </span>
+            </div>
+        </div>
+
+        <div id="game-screen" class="relative p-6 text-center bg-gradient-to-b from-pink-50/5 via-white to-pink-50/10 min-h-[280px] flex flex-col justify-center items-center z-10">
+            <div id="emote-display" class="absolute top-10 left-1/2 -translate-x-1/2 text-5xl pointer-events-none transition-all duration-700 opacity-0"></div>
+            
+            <div class="relative flex flex-col items-center group">
+                <div id="cat-visual" class="cat-main-static text-[100px] cursor-pointer select-none active:scale-95" onclick="meow(event)">🐈</div>
+                <div id="cat-shadow" class="cat-shadow-base"></div>
+            </div>
+            
+            <div class="w-full mt-8 px-4">
+                <div class="flex justify-between items-center mb-2">
+                    <div id="evolution-guide" class="evolution-preview">
+                        <span class="text-[8px] font-bold text-pink-400">つぎ:</span>
+                        <span id="next-evolution-icon" class="silhouette">❓</span>
+                        <span id="next-evolution-name" class="text-[9px] font-bold text-gray-400">??? (Lv.?)</span>
+                    </div>
+                    <span id="exp-text" class="text-[9px] font-black text-pink-300 tabular-nums">0 / 500</span>
+                </div>
+                <div class="w-full bg-pink-100/40 rounded-full h-3 p-0.5 border border-pink-100">
+                    <div id="exp-bar" class="bg-gradient-to-r from-pink-400 to-yellow-300 h-full rounded-full transition-all duration-700"></div>
+                </div>
+                <div class="mt-3 flex items-center justify-center gap-1 bg-pink-50/50 py-1 rounded-full border border-pink-100/50">
+                    <i class="fas fa-shoe-prints text-[8px] text-pink-300"></i>
+                    <p id="step-guide" class="text-[10px] font-bold text-pink-400 italic">計算中...</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="p-4 space-y-4 bg-white relative z-10">
+            <div class="grid grid-cols-2 gap-2">
+                <div class="bg-orange-50/50 p-2 rounded-2xl border border-orange-100 text-center">
+                    <p class="text-[8px] text-orange-300 font-black">合計歩数</p>
+                    <p class="text-xl font-black text-orange-500 tabular-nums" id="total-steps">0</p>
+                </div>
+                <div class="bg-pink-50/50 p-2 rounded-2xl border border-pink-100 text-center">
+                    <p class="text-[8px] text-pink-300 font-black">お魚</p>
+                    <p class="text-xl font-black text-pink-500 tabular-nums" id="food-stock">0</p>
+                </div>
+            </div>
+
+            <div class="flex gap-2">
+                <input id="step-input" type="number" placeholder="何歩？" class="w-1/2 bg-gray-50 border-2 border-transparent rounded-xl px-4 py-2 focus:border-pink-200 outline-none text-pink-600 font-bold text-sm">
+                <button onclick="addSteps()" class="flex-1 bg-pink-400 text-white font-black py-2 rounded-xl shadow-lg hover:bg-pink-500 active:scale-95 transition-all text-sm">
+                    記録!
+                </button>
+            </div>
+
+            <button onclick="feed()" class="w-full bg-white hover:bg-green-50 text-green-500 border-2 border-green-100 font-black py-3 rounded-xl transition shadow-sm flex items-center justify-center gap-2 text-sm">
+                <i class="fas fa-fish"></i> お魚をあげる
+            </button>
+        </div>
+
+        <div class="px-4 pb-6">
+            <div id="diary-container" class="bg-gray-50 rounded-2xl p-3 border border-gray-100 h-24 overflow-hidden flex flex-col">
+                <div class="flex justify-between items-center mb-1">
+                    <span class="text-[8px] font-black text-gray-300">日記帳</span>
+                    <button onclick="toggleHelp()" class="text-[8px] font-black text-pink-400">遊び方</button>
+                </div>
+                <div id="log" class="overflow-y-auto text-[9px] text-gray-500 space-y-1 flex-1"></div>
+            </div>
+            <button onclick="resetGame()" class="mt-4 text-[8px] text-gray-200 hover:text-red-300 block mx-auto py-1">全消去</button>
+        </div>
+    </div>
+
+    <!-- Modals -->
+    <div id="intro-modal" class="fixed inset-0 bg-white flex items-center justify-center p-6 z-[100]">
+        <div class="max-w-xs w-full text-center space-y-6 fade-in">
+            <div class="text-[80px]">🐈🐾</div>
+            <h2 class="text-3xl font-black text-pink-500">ねこ歩き育成</h2>
+            <button onclick="nextTutorial(1)" class="w-full bg-pink-400 text-white font-black py-4 rounded-2xl shadow-xl text-xl">はじめる！</button>
+        </div>
+    </div>
+
+    <div id="tutorial-step-1" class="fixed inset-0 bg-pink-50 flex items-center justify-center p-4 z-[110] hidden">
+        <div class="max-w-xs w-full space-y-6 fade-in">
+            <div class="speech-bubble"><p class="text-gray-600 font-bold text-sm">道端で、お腹を空かせたねこに出会ったニャ。</p></div>
+            <div class="text-[80px] text-center">🐈</div>
+            <button onclick="nextTutorial(2)" class="w-full bg-pink-400 text-white font-black py-4 rounded-2xl text-lg">次へ</button>
+        </div>
+    </div>
+
+    <div id="tutorial-step-2" class="fixed inset-0 bg-pink-50 flex items-center justify-center p-4 z-[111] hidden">
+        <div class="max-w-xs w-full space-y-6 fade-in">
+            <div class="speech-bubble"><p class="text-gray-600 font-bold text-sm">【ルール①】100歩ごとに「お魚」がもらえるニャ！</p></div>
+            <div class="text-[60px] text-center">👟 ➔ 🐟</div>
+            <button onclick="nextTutorial(3)" class="w-full bg-pink-400 text-white font-black py-4 rounded-2xl text-lg">次へ</button>
+        </div>
+    </div>
+
+    <div id="tutorial-step-3" class="fixed inset-0 bg-pink-50 flex items-center justify-center p-4 z-[112] hidden">
+        <div class="max-w-xs w-full space-y-6 fade-in">
+            <div class="speech-bubble"><p class="text-gray-600 font-bold text-sm">【ルール②】お魚をあげるとLvが上がり、姿が変わるニャ！</p></div>
+            <div class="text-[60px] text-center">🐟 ➔ ✨🐈</div>
+            <button onclick="nextTutorial(4)" class="w-full bg-pink-400 text-white font-black py-4 rounded-2xl text-lg">わかったニャ！</button>
+        </div>
+    </div>
+
+    <div id="name-modal" class="fixed inset-0 bg-pink-50 flex items-center justify-center p-4 z-[120] hidden">
+        <div class="bg-white rounded-[40px] p-8 max-w-xs w-full text-center shadow-xl border-b-4 border-pink-100 fade-in">
+            <h2 class="text-xl font-black mb-4 text-pink-500">最後に名前をつけてね</h2>
+            <input id="new-name" type="text" placeholder="例：タマ" maxlength="8" class="w-full bg-gray-50 border-2 border-transparent rounded-xl px-4 py-3 mb-6 text-center text-lg text-pink-600 focus:border-pink-200 outline-none font-black shadow-inner">
+            <button onclick="saveName()" class="w-full bg-pink-400 text-white font-black py-4 rounded-xl shadow-lg">これで決まり！</button>
+        </div>
+    </div>
+
+    <div id="help-modal" class="fixed inset-0 bg-slate-900/40 backdrop-blur-md hidden flex items-center justify-center p-4 z-[130]">
+        <div class="bg-white rounded-[30px] p-6 max-w-xs w-full shadow-xl text-center">
+            <h3 class="text-lg font-black text-pink-500 mb-4">🐾 遊び方 🐾</h3>
+            <ul class="text-[11px] text-gray-500 font-bold text-left space-y-2 mb-6">
+                <li>・100歩でお魚1匹ゲット</li>
+                <li>・お魚をあげてLvアップ！</li>
+                <li>・特定のLvで姿が進化！</li>
+            </ul>
+            <button onclick="toggleHelp()" class="w-full bg-pink-400 text-white font-black py-3 rounded-xl">OK！</button>
+        </div>
+    </div>
+
+    <script>
+        const personalities = [
+            { name: "のんびり", bonus: 1.0, msg: "マイペースだニャ〜", emote: "💤" },
+            { name: "わんぱく", bonus: 1.3, msg: "いっぱい食べるニャ！", emote: "🔥" },
+            { name: "あまえんぼ", bonus: 1.1, msg: "なでてほしいニャ〜", emote: "💕" },
+            { name: "食いしん坊", bonus: 1.6, msg: "お魚大好きニャ！", emote: "🍴" },
+            { name: "気分屋", bonus: 0.9, msg: "今はそんな気分じゃないニャ…", emote: "💨" }
+        ];
+
+        let state = {
+            name: "ねこ", personality: personalities[0], lv: 1, exp: 0, nextExp: 500,
+            totalSteps: 0, foodStock: 0, weather: "はれ", hasStarted: false
+        };
+
+        const catEvolution = [
+            { lv: 1, icon: "🐈", nightIcon: "🐈‍⬛", label: "ベビー" },
+            { lv: 5, icon: "🧶", nightIcon: "🖤", label: "こねこ" },
+            { lv: 15, icon: "🐅", nightIcon: "🐆", label: "成長" },
+            { lv: 30, icon: "🦁", nightIcon: "🦁", label: "ワイルド" },
+            { lv: 50, icon: "🦄", nightIcon: "🦄", label: "幻獣" },
+            { lv: 100, icon: "🐉", nightIcon: "🐲", label: "伝説" }
+        ];
+
+        const weatherIcons = { "はれ": "fa-sun", "あめ": "fa-cloud-showers-heavy", "ゆき": "fa-snowflake" };
+
+        function saveToStorage() { localStorage.setItem('nekoWalkStateEvolution_v2', JSON.stringify(state)); }
+
+        function loadFromStorage() {
+            const saved = localStorage.getItem('nekoWalkStateEvolution_v2');
+            if (saved) {
+                const parsed = JSON.parse(saved);
+                state = { ...state, ...parsed };
+                state.personality = personalities.find(p => p.name === (state.personality.name || state.personality)) || personalities[0];
+                document.getElementById('cat-name-display').textContent = state.name;
+                document.getElementById('cat-personality').textContent = state.personality.name;
+                document.getElementById('intro-modal').classList.add('hidden');
+                updateUI();
+                addLog(`おかえり、${state.name}！`);
+            } else {
+                document.getElementById('intro-modal').classList.remove('hidden');
+            }
+        }
+
+        function nextTutorial(step) {
+            document.querySelectorAll('[id^="tutorial-step"], #intro-modal').forEach(el => el.classList.add('hidden'));
+            if (step === 4) document.getElementById('name-modal').classList.remove('hidden');
+            else document.getElementById(`tutorial-step-${step}`).classList.remove('hidden');
+        }
+
+        function saveName() {
+            const val = document.getElementById('new-name').value.trim();
+            if(!val) return;
+            state.name = val;
+            state.personality = personalities[Math.floor(Math.random() * personalities.length)];
+            state.hasStarted = true;
+            document.getElementById('cat-name-display').textContent = state.name;
+            document.getElementById('cat-personality').textContent = state.personality.name;
+            document.getElementById('name-modal').classList.add('hidden');
+            addLog(`「${state.name}」が仲間になった！`);
+            updateUI(); saveToStorage();
+            confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+        }
+
+        function addSteps() {
+            const input = document.getElementById('step-input');
+            const val = parseInt(input.value);
+            if(isNaN(val) || val <= 0) return;
+            state.totalSteps += val;
+            const newFood = Math.floor(val / 100);
+            if(newFood > 0) {
+                state.foodStock += newFood;
+                addLog(`${val}歩で、お魚${newFood}匹ゲット！`);
+                triggerEmote("🐟");
+            }
+            input.value = ""; saveToStorage(); updateUI();
+        }
+
+        function feed() {
+            if(state.foodStock <= 0) { addLog("お魚がないニャ…"); return; }
+            state.foodStock--;
+            const bonus = state.personality.bonus;
+            const weatherBonus = state.weather === 'はれ' ? 100 : 0;
+            const gained = Math.floor((250 + weatherBonus) * bonus);
+            state.exp += gained;
+            addLog(`お魚で経験値＋${gained}！`);
+            triggerEmote("🐟");
+            if(state.exp >= state.nextExp) levelUp();
+            saveToStorage(); updateUI();
+        }
+
+        function levelUp() {
+            const oldIdx = getCurrentEvolutionIndex();
+            state.lv++; 
+            state.exp = 0; 
+            state.nextExp = Math.floor(state.nextExp * 1.3);
+            const newIdx = getCurrentEvolutionIndex();
+
+            addLog(`🎉 Lv Up! レベル${state.lv}になった！`);
+            
+            // 進化判定
+            if (newIdx > oldIdx) {
+                triggerEvolutionEffect();
+                addLog(`✨ 進化した！姿が変わったニャ！`);
+            } else {
+                triggerEmote("✨");
+            }
+            
+            updateUI();
+            saveToStorage();
+        }
+
+        function getCurrentEvolutionIndex() {
+            let idx = 0;
+            for(let i=0; i<catEvolution.length; i++) {
+                if(state.lv >= catEvolution[i].lv) idx = i;
+            }
+            return idx;
+        }
+
+        function triggerEvolutionEffect() {
+            const cat = document.getElementById('cat-visual');
+            cat.classList.add('evolution-flash');
+            setTimeout(() => cat.classList.remove('evolution-flash'), 1000);
+            
+            confetti({ 
+                particleCount: 200, 
+                spread: 120, 
+                origin: { y: 0.5 },
+                colors: ['#ff00ea', '#00f2ff', '#fff']
+            });
+        }
+
+        function updateUI() {
+            const now = new Date();
+            const isNight = now.getHours() >= 18 || now.getHours() < 6;
+            if (isNight) document.body.classList.add('night-mode'); else document.body.classList.remove('night-mode');
+
+            document.getElementById('lv').textContent = state.lv;
+            document.getElementById('weather').textContent = state.weather;
+            document.getElementById('weather-icon').className = `fas ${weatherIcons[state.weather]} mr-1`;
+            document.getElementById('total-steps').textContent = state.totalSteps.toLocaleString();
+            document.getElementById('food-stock').textContent = state.foodStock;
+            document.getElementById('exp-text').textContent = `${Math.floor(state.exp).toLocaleString()} / ${state.nextExp.toLocaleString()}`;
+            document.getElementById('exp-bar').style.width = `${Math.min(100, (state.exp / state.nextExp) * 100)}%`;
+            
+            const curIdx = getCurrentEvolutionIndex();
+            const cur = catEvolution[curIdx];
+            const nxt = catEvolution[curIdx + 1] || null;
+            
+            // 強制的に見た目を更新
+            const visual = document.getElementById('cat-visual');
+            visual.textContent = isNight ? cur.nightIcon : cur.icon;
+            
+            if (nxt) {
+                document.getElementById('next-evolution-icon').textContent = isNight ? nxt.nightIcon : nxt.icon;
+                document.getElementById('next-evolution-name').textContent = `${nxt.label} (Lv.${nxt.lv})`;
+                
+                const expPerFish = Math.floor((250 + (state.weather === 'はれ' ? 100 : 0)) * state.personality.bonus);
+                const diffLv = nxt.lv - state.lv;
+                
+                if (diffLv <= 0) {
+                   document.getElementById('step-guide').textContent = `進化の準備はできてるニャ！`;
+                } else {
+                   // おおよその必要お魚数
+                   const neededFish = Math.ceil((state.nextExp - state.exp) / expPerFish);
+                   document.getElementById('step-guide').textContent = `あと Lv.${nxt.lv} まで ${diffLv} レベル！`;
+                }
+            } else {
+                document.getElementById('next-evolution-icon').textContent = "👑";
+                document.getElementById('next-evolution-name').textContent = "最終進化形態";
+                document.getElementById('step-guide').textContent = "世界一のねこだニャ！";
+            }
+        }
+
+        function triggerEmote(emote) {
+            const el = document.getElementById('emote-display');
+            el.textContent = emote;
+            el.className = "absolute top-10 left-1/2 -translate-x-1/2 text-5xl pointer-events-none transition-all duration-700 opacity-100 transform -translate-y-8";
+            setTimeout(() => el.style.opacity = "0", 800);
+        }
+
+        function meow(e) {
+            triggerEmote(state.personality.emote);
+            if(e) {
+                const heart = document.createElement('div');
+                heart.className = 'heart-effect'; heart.textContent = '💖';
+                heart.style.left = `${e.clientX}px`; heart.style.top = `${e.clientY}px`;
+                document.body.appendChild(heart);
+                setTimeout(() => heart.remove(), 1200);
+            }
+            addLog(`${state.name}: 「${state.personality.msg}」`);
+        }
+
+        function changeWeather() {
+            const ws = ["はれ", "あめ", "ゆき"];
+            state.weather = ws[(ws.indexOf(state.weather) + 1) % ws.length];
+            saveToStorage(); updateUI();
+        }
+
+        function addLog(msg) {
+            const log = document.getElementById('log');
+            const p = document.createElement('p'); p.innerHTML = `🐾 ${msg}`;
+            log.prepend(p);
+        }
+
+        function resetGame() { if(confirm("消去しますか？")) { localStorage.clear(); location.reload(); } }
+        function toggleHelp() { document.getElementById('help-modal').classList.toggle('hidden'); }
+
+        window.onload = function() {
+            loadFromStorage();
+        };
+    </script>
+</body>
+</html>
